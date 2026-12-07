@@ -1,0 +1,897 @@
+"use strict";
+
+const data = JSON.parse(document.getElementById("catalog").textContent);
+const loot = JSON.parse(document.getElementById("point-rewards").textContent);
+const discoveries = JSON.parse(document.getElementById("discovery-data").textContent);
+data.entries.push(...discoveries.extra);
+const kinds = {
+  egg: ["Пасхалки", "Пасхалка"], mystery: ["Загадки", "Загадка или подсказка"],
+  safe: ["Сейфы вне банков", "Сейф"], garage: ["Гаражи", "Гараж"], door: ["Двери", "Замок или дверь"], vehicle: ["Авто", "Уникальное авто"],
+  collectible: ["Коллекции", "Коллекционный предмет"],
+  bank: ["Банки", "Банковское ограбление"]
+};
+const states = {
+  verified: "Сверено по источникам",
+  random: "Условия по прохождению",
+  disputed: "Есть расхождения",
+  community: "По данным игроков"
+};
+const pointIndex = new Map(data.entries.map(row => [row.id, row]));
+const lockKinds = new Set(["safe", "garage", "door"]);
+const svg = document.getElementById("atlas");
+const markerLayer = document.getElementById("markers");
+const list = document.getElementById("resultList");
+const detail = document.getElementById("detail");
+const detailDock = document.getElementById("detailDock");
+const mobileDetail = document.getElementById("mobileDetail");
+const mobile = window.matchMedia("(max-width: 700px)");
+const coarse = window.matchMedia("(pointer: coarse)");
+const atlasLayout = document.getElementById("atlasLayout");
+const viewOptions = [...document.querySelectorAll(".view-option")];
+const mapQty = document.getElementById("mapQty");
+const listQty = document.getElementById("listQty");
+const search = document.getElementById("query");
+const region = document.getElementById("region");
+const verification = document.getElementById("verification");
+const unseen = document.getElementById("unseen");
+const summary = document.getElementById("summary");
+const summaryExtra = document.getElementById("summaryExtra");
+const filterBox = document.getElementById("filters");
+const mapPanel = document.getElementById("mapPanel");
+const rewardFilter = document.getElementById("rewardFilter");
+const filterDialog = document.getElementById("filterDialog");
+const filterToggle = document.getElementById("filterToggle");
+const filterFields = document.getElementById("filterFields");
+const filterCount = document.getElementById("filterCount");
+const filterResultsCount = document.getElementById("filterResultsCount");
+const discoveryModes = document.getElementById("discoveryModes");
+const discoveryOptions = {
+  collections: document.getElementById("collectionOptions"),
+  cars: document.getElementById("carOptions"),
+  cash: document.getElementById("cashOptions"),
+  eggs: document.getElementById("eggOptions"),
+  secrets: document.getElementById("secretOptions"),
+  banks: document.getElementById("bankOptions")
+};
+const minimumCash = document.getElementById("minimumCash");
+const cashMethod = document.getElementById("cashMethod");
+const eggOutcome = document.getElementById("eggOutcome");
+const hasCarPhoto = document.getElementById("hasCarPhoto");
+const ownCarOnly = document.getElementById("ownCarOnly");
+const secretObject = document.getElementById("secretObject");
+const collectionType = document.getElementById("collectionType");
+const bankType = document.getElementById("bankType");
+const filterMapAction = document.getElementById("filterMapAction");
+const filterActionLabel = document.getElementById("filterActionLabel");
+const viewSwitch = document.getElementById("viewSwitch");
+const masthead = document.querySelector(".masthead");
+const toolbar = document.querySelector(".controls");
+const progressKey = "leonida-atlas-visited-2026-12-06";
+const {view, setMap, centerMap, resetMap, fitMap, zoomAt, resizeMap} = createAtlasViewport({
+  svg, mapPanel, mobile, points: data.entries, requestMap
+});
+let progress = new Set();
+let visible = [];
+let chosen = null;
+let chosenGroup = null;
+let detailOpen = false;
+let detailKey = null;
+let category = "";
+let discovery = "";
+let scheduled = 0;
+let listLimit = 90;
+
+function node(tag, settings = {}, label = "") {
+  const item = document.createElement(tag);
+  Object.entries(settings).forEach(([key, value]) => item.setAttribute(key, value));
+  item.textContent = label;
+  return item;
+}
+
+function shape(tag, settings = {}) {
+  const item = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  Object.entries(settings).forEach(([key, value]) => item.setAttribute(key, value));
+  return item;
+}
+
+try {
+  const savedProgress = JSON.parse(localStorage.getItem(progressKey) || "[]");
+  if (Array.isArray(savedProgress)) progress = new Set(savedProgress);
+} catch {}
+
+for (const [kind, label] of [["", "Все"], ...Object.entries(kinds).filter(([key]) => !["vehicle", "bank", "collectible"].includes(key)).map(([key, names]) => [key, names[0]])]) {
+  const filter = node("button", {type: "button", class: "filter kind-" + (kind || "all"), "aria-pressed": kind === "", "data-category": kind});
+  if (kind) filter.append(node("span", {class: "dot", "aria-hidden": true}));
+  filter.append(document.createTextNode(label));
+  filterBox.append(filter);
+  filter.addEventListener("click", () => setCategory(kind));
+}
+
+function setCategory(kind, refresh = true) {
+  category = kind;
+  for (const option of filterBox.querySelectorAll("button")) {
+    option.setAttribute("aria-pressed", option.dataset.category === category);
+  }
+  if (refresh) filterResults();
+}
+
+const regionList = [...new Set(data.entries.map(row => row.region))].filter(Boolean).sort((a, b) => a.localeCompare(b));
+for (const name of regionList) region.append(node("option", {value: name}, name));
+
+function normalize(text) {
+  return String(text || "").toLowerCase().normalize("NFKC").replaceAll("ё", "е").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+}
+
+for (const row of data.entries) {
+  const entryLoot = loot[row.id] || {};
+  const car = discoveries.cars[row.id];
+  const money = discoveries.cash[row.id];
+  const egg = discoveries.eggs[row.id];
+  row.searchIndex = normalize([row.name, row.originalName, row.kind, discoveries.collections[row.collection]?.name, kinds[row.kind][1], row.region, row.area, row.clue, row.code, row.tags, egg?.label || entryLoot.reward, entryLoot.contents,
+    car?.model, car?.variant, money?.max, money && cashAmount(money), egg?.label, row.audit?.location, row.audit?.loot, row.audit?.nearby, ...(row.aliases || [])].join(" "));
+}
+
+function filterResults() {
+  const words = normalize(search.value).split(" ").filter(Boolean);
+  visible = data.entries.filter(row =>
+    (!category || row.kind === category && !(category === "safe" && row.audit?.bankNearby)) &&
+    (!region.value || row.region === region.value) &&
+    matchesDiscovery(row) &&
+    matchesStatus(row) &&
+    (!rewardFilter.checked || hasKnownReward(row)) &&
+    (!unseen.checked || !progress.has(row.id)) &&
+    words.every(word => row.searchIndex.includes(word))
+  );
+  if (discovery === "cash" || discovery === "banks") visible.sort(compareCash);
+  if (discovery === "secrets") visible.sort((a, b) => Number(a.audit?.object !== "safe") - Number(b.audit?.object !== "safe") ||
+    Number(b.status === "verified") - Number(a.status === "verified"));
+  if (discovery === "cars") visible.sort((a, b) => Number(Boolean(discoveries.photos[b.id])) - Number(Boolean(discoveries.photos[a.id])));
+  const available = new Set(visible.map(row => row.id));
+  if (chosen && !available.has(chosen.id)) chosen = null;
+  if (chosenGroup) {
+    chosenGroup.rows = chosenGroup.rows.filter(row => available.has(row.id));
+    if (!chosenGroup.rows.length) chosenGroup = null;
+  }
+  const tuned = {
+    cash: Number(Boolean(Number(minimumCash.value))) + Number(Boolean(cashMethod.value)),
+    cars: Number(hasCarPhoto.checked) + Number(ownCarOnly.checked),
+    eggs: Number(Boolean(eggOutcome.value)),
+    secrets: Number(Boolean(secretObject.value)),
+    collections: Number(Boolean(collectionType.value)),
+    banks: Number(Boolean(bankType.value))
+  };
+  const activeFilters = [discovery, category, region.value, verification.value, rewardFilter.checked, unseen.checked].filter(Boolean).length + (tuned[discovery] || 0);
+  filterCount.hidden = !activeFilters;
+  filterCount.textContent = activeFilters;
+  filterResultsCount.textContent = visible.length.toLocaleString("ru-RU");
+  filterToggle.setAttribute("aria-label", activeFilters ? "Фильтры, выбрано " + activeFilters : "Фильтры");
+  listLimit = 90;
+  renderList();
+  renderDetail();
+  requestMap();
+}
+
+function setDiscovery(mode) {
+  discovery = mode;
+  for (const button of discoveryModes.querySelectorAll("button")) {
+    button.setAttribute("aria-pressed", button.dataset.discovery === mode);
+  }
+  for (const [key, element] of Object.entries(discoveryOptions)) element.hidden = key !== mode;
+  filterMapAction.hidden = !mode;
+  filterActionLabel.textContent = mode === "cash" || mode === "banks" ? "По сумме" : mode ? "Список" : "Готово";
+  setCategory("", false);
+  filterResults();
+}
+
+function matchesDiscovery(row) {
+  if (row.audit?.duplicateOf) return false;
+  if (discovery === "collections") return Boolean(row.collection && (!collectionType.value || row.collection === collectionType.value));
+  if (row.modeOnly && row.modeOnly !== discovery) {
+    if (row.modeOnly !== "collections" || discovery || !search.value.trim()) return false;
+  }
+  if (discovery === "secrets") {
+    return row.audit?.type === "secret" && !row.audit.secretDuplicateOf && !row.audit.bankRelated && !row.audit.bankNearby &&
+      (!secretObject.value || row.audit.object === secretObject.value);
+  }
+  if (discovery === "banks") return row.kind === "bank" && (!bankType.value || row.audit?.bankType === bankType.value);
+  if (discovery === "cars") {
+    const car = discoveries.cars[row.id];
+    return Boolean(car && (!hasCarPhoto.checked || discoveries.photos[row.id]?.kind === "exact") &&
+      (!ownCarOnly.checked || ["register", "missable", "reward"].includes(car.availability)));
+  }
+  if (discovery === "cash") {
+    if (row.kind === "bank" || row.audit?.bankRelated || row.audit?.bankNearby) return false;
+    const money = discoveries.cash[row.id];
+    if (!money || (Number(minimumCash.value) && !(money.max >= Number(minimumCash.value)))) return false;
+    return !cashMethod.value || cashMethod.value === cashRoute(money);
+  }
+  if (discovery === "eggs") {
+    const egg = discoveries.eggs[row.id];
+    return Boolean(egg && egg.scope !== "collectible" && !egg.duplicateOf && (!eggOutcome.value || egg.type === eggOutcome.value));
+  }
+  return true;
+}
+
+function hasKnownReward(row) {
+  const egg = discoveries.eggs[row.id];
+  if (egg && discovery === "eggs") return egg.type === "loot";
+  return Boolean(row.collection || row.audit?.loot || discoveries.cars[row.id] || discoveries.cash[row.id] ||
+    (egg ? egg.type === "loot" : loot[row.id]?.reward));
+}
+
+function cashRoute(money) {
+  return money.type === "sale" || money.type === "quest" ? money.type : "cash";
+}
+
+function dollars(value) {
+  return "$" + value.toLocaleString("ru-RU");
+}
+
+function cashAmount(money) {
+  if (!Number.isFinite(money.max)) return "Сумма неизвестна";
+  if (Number.isFinite(money.min) && money.min < money.max) return dollars(money.min) + "–" + dollars(money.max);
+  if (money.type === "observed" || money.estimated) return "≈ " + dollars(money.max);
+  if (money.type === "range") return "До " + dollars(money.max);
+  return dollars(money.max);
+}
+
+function cashDescription(money) {
+  if (money.unit === "marked") return "Меченые купюры, до обмена";
+  if (money.type === "sale") return "После обмена или продажи";
+  if (money.type === "quest") return "Награда за задание";
+  if (!Number.isFinite(money.max)) return "Наличные";
+  if (money.type === "observed") return "Сумма из прохождения";
+  return "Наличные на месте";
+}
+
+function compareCash(a, b) {
+  return (discoveries.cash[b.id]?.max ?? -1) - (discoveries.cash[a.id]?.max ?? -1);
+}
+
+function carImage(photo, alt, small = false) {
+  const choices = [...new Set((small ? [photo.thumb, photo.url] : [photo.url, photo.thumb]).filter(Boolean))];
+  const image = node("img", {src: choices[0], alt, loading: "lazy", decoding: "async", referrerpolicy: "no-referrer"});
+  let choice = 0;
+  image.addEventListener("error", () => {
+    choice += 1;
+    if (choices[choice]) image.setAttribute("src", choices[choice]);
+    else image.hidden = true;
+  });
+  return image;
+}
+
+function carAvailability(car) {
+  const labels = {
+    register: "Можно сохранить", missable: "Можно пропустить", mission: "Для задания",
+    subscription: "Доступ по подписке", reward: "Награда", reported: "По данным игроков", temporary: "Временно",
+    spawn: "Особый спавн"
+  };
+  return labels[car.availability] || "";
+}
+
+function vehiclePanel(car, photo) {
+  const section = node("section", {class: "vehicle-panel"});
+  section.append(node("h3", {}, car.model));
+  if (car.variant) section.append(node("p", {class: "vehicle-variant"}, car.variant));
+  const availability = carAvailability(car);
+  if (availability) section.append(statusChip(availability, car.availability === "missable" ? "random" : "access"));
+  if (photo) {
+    const figure = node("figure", {class: "vehicle-image"});
+    const alt = photo.kind === "exact" ? car.model + " · " + car.variant : car.model;
+    const image = carImage(photo, alt);
+    figure.append(image);
+    const caption = node("figcaption");
+    const variant = node("span", {}, photo.kind === "exact" ? "Фото этого варианта" : "Фото модели, другой вариант");
+    caption.append(variant);
+    if (photo.page) {
+      const credit = node("a", {href: photo.page, target: "_blank", rel: "noopener noreferrer"}, photo.credit || "Источник фото");
+      caption.append(document.createTextNode(" · "), credit);
+      image.addEventListener("load", () => {
+        if (image.getAttribute("src") !== photo.thumb || photo.thumb === photo.url) return;
+        if (photo.thumbPage) credit.href = photo.thumbPage;
+        if (photo.thumbCredit) credit.textContent = photo.thumbCredit;
+      });
+    }
+    image.addEventListener("error", () => { if (image.hidden) variant.textContent = "Смотреть фото в источнике"; });
+    figure.append(caption);
+    section.append(figure);
+  } else {
+    section.append(node("p", {class: "detail-ghost"}, "Фото варианта пока не найдено"));
+  }
+  return section;
+}
+
+function moneyPanel(money) {
+  const section = node("section", {class: "money-panel"});
+  section.append(node("h3", {}, cashDescription(money)), node("strong", {class: "cash-amount"}, cashAmount(money)));
+  if (money.note) section.append(node("p", {}, money.note));
+  return section;
+}
+
+function matchesStatus(row) {
+  if (!verification.value) return true;
+  if (verification.value === "fixed") return Boolean(row.code && row.status !== "disputed" && row.status !== "random");
+  if (verification.value === "found") return progress.has(row.id);
+  if (verification.value === "unfound") return !progress.has(row.id);
+  return verification.value === row.status;
+}
+
+function areaLabel(row) {
+  return [...new Set([row.area, row.region].filter(Boolean))].join(" · ");
+}
+
+function accessStatus(row) {
+  if (row.kind === "bank") return row.audit?.bankType === "vault" ? "Глава 4 · после задания у кафе" : "После Credit Check";
+  const info = [row.clue, row.note].filter(Boolean).join(" ");
+  if (row.audit?.codeStatus === "elsewhere") return "Код для другого места";
+  if (row.audit?.codeStatus === "none") return "Без кода";
+  if (row.audit?.codeStatus === "variable" && !row.code) return "Код по подсказке в игре";
+  if (row.code && row.status === "disputed") return "Код спорный";
+  if (row.code) return "Есть код";
+  if (/^(Код не нужен|Код не требуется|По отметке сообщества, код для этого сейфа не требуется)/i.test(info)) return "Без кода";
+  if (row.status === "random") {
+    if (/может меняться|отличается|различаться|варианты из отчётов|игроки видели|другой \d|сообщали \d/i.test(info)) return "Код меняется";
+    return "Подсказка в игре";
+  }
+  if (lockKinds.has(row.kind)) return "Код не указан";
+  return row.clue ? "Есть подсказка" : "";
+}
+
+function pointButton(row, className = "result-item") {
+  const button = node("button", {type: "button", class: className + " kind-" + row.kind, "data-id": row.id});
+  const text = node("span", {class: "point-text"});
+  const local = areaLabel(row);
+  const car = discoveries.cars[row.id];
+  const photo = discoveries.photos[row.id];
+  const money = discoveries.cash[row.id];
+  const egg = discoveries.eggs[row.id];
+  if (discovery === "cars" && car && photo) {
+    button.classList.add("with-car-image");
+    const thumb = node("span", {class: "car-thumb", "aria-hidden": "true"});
+    thumb.append(carImage(photo, "", true));
+    button.append(thumb);
+  } else {
+    button.append(node("span", {class: "dot", "aria-hidden": true}));
+  }
+  const title = discovery === "cars" && car ? car.model : row.name;
+  text.append(node("strong", {}, title));
+  if (discovery === "cars" && car?.variant) text.append(node("small", {class: "point-meta"}, car.variant));
+  if (discovery === "cars" && car && carAvailability(car)) text.append(node("small", {class: "point-reward"}, carAvailability(car)));
+  text.append(node("small", {class: "point-meta"}, [kinds[row.kind][1], local].filter(Boolean).join(" · ")));
+  const outcome = (egg?.type === "encounter" ? "" : egg?.label || loot[row.id]?.reward) || discoveries.collections[row.collection]?.reward;
+  if ((discovery === "cash" || discovery === "banks") && money) {
+    text.append(node("small", {class: "cash-amount"}, cashAmount(money)));
+    text.append(node("small", {class: "point-meta"}, cashDescription(money)));
+  } else if (discovery === "eggs" && egg) {
+    text.append(node("small", {class: egg.type === "encounter" ? "point-meta" : "point-reward"}, egg.label || outcome || "Награда не указана"));
+  } else if (discovery === "secrets") {
+    if (row.audit?.loot || outcome) text.append(node("small", {class: "point-reward"}, row.audit?.loot || outcome));
+    if (row.audit?.location) text.append(node("small", {class: "point-meta"}, row.audit.location));
+  } else if (outcome && discovery !== "cars") {
+    text.append(node("small", {class: "point-reward"}, outcome));
+  }
+  const code = row.code && row.status !== "disputed" && row.code.length < 20 ? "Код " + row.code : accessStatus(row);
+  const trail = [progress.has(row.id) ? "Найдено" : "", row.status === "disputed" ? "Есть расхождения" : "", code].filter(Boolean);
+  if (trail.length) text.append(node("small", {class: "point-meta"}, trail.join(" · ")));
+  button.append(text);
+  return button;
+}
+
+function renderList() {
+  const fragment = document.createDocumentFragment();
+  for (const row of visible.slice(0, listLimit)) {
+    const item = node("li");
+    const button = pointButton(row);
+    button.setAttribute("aria-pressed", chosen?.id === row.id);
+    item.append(button);
+    fragment.append(item);
+  }
+  if (visible.length > listLimit) {
+    const item = node("li");
+    const more = node("button", {type: "button", class: "result-item", "data-more": "1"}, "Показать ещё " + Math.min(90, visible.length - listLimit));
+    more.style.display = "block";
+    item.append(more);
+    fragment.append(item);
+  }
+  if (!visible.length) fragment.append(node("li", {class: "result-sub"}, "Совпадений нет. Измените запрос или фильтры."));
+  list.replaceChildren(fragment);
+  const geocoded = visible.filter(hasPoint).length;
+  mapQty.textContent = geocoded.toLocaleString("ru-RU");
+  listQty.textContent = visible.length.toLocaleString("ru-RU");
+  const headings = {collections: "Коллекции", cars: "Уникальные авто", cash: "Деньги вне банков", eggs: "Пасхалки и секреты", secrets: "Секретные сейфы и тайники", banks: "Банковские ограбления"};
+  const baseCount = data.entries.filter(row => (!row.modeOnly || row.modeOnly === "collections" && search.value.trim()) && !row.audit?.duplicateOf).length;
+  summary.textContent = (headings[discovery] || "Находки") + " · " + visible.length.toLocaleString("ru-RU") + (discovery ? "" : " из " + baseCount.toLocaleString("ru-RU"));
+  const subtitle = discovery === "cash" || discovery === "banks" ? "По верхней сумме · " :
+    discovery === "cars" ? "С фото " + visible.filter(row => discoveries.photos[row.id]).length + " · " : "";
+  summaryExtra.textContent = subtitle + geocoded.toLocaleString("ru-RU") + " на карте" + (visible.length > geocoded ? " · " + (visible.length - geocoded) + " без координат" : "");
+}
+
+function cardFrame(title, eyebrow, canGoBack = false) {
+  const header = node("header", {class: "card-head"});
+  const controls = node("div", {class: "card-head-controls"});
+  if (canGoBack) {
+    const back = node("button", {type: "button", class: "card-back"}, "К точкам рядом");
+    back.addEventListener("click", () => {
+      chosen = null;
+      renderDetail();
+      renderList();
+      requestMap();
+    });
+    controls.append(back);
+  }
+  const close = node("button", {type: "button", class: "close-detail", "aria-label": "Закрыть карточку"}, "×");
+  close.addEventListener("click", () => closeCard());
+  controls.append(close);
+  header.append(controls, eyebrow, node("h2", {id: "detailTitle"}, title));
+  const content = node("div", {class: "detail-content"});
+  detail.append(header, content);
+  return {header, content};
+}
+
+function fact(label, value, className = "") {
+  const item = node("div", {class: ("card-fact " + className).trim()});
+  item.append(node("h3", {}, label), node("p", {class: value ? "" : "fact-unknown"}, value || "В источниках не указано"));
+  return item;
+}
+
+function statusChip(label, tone, explanation = label) {
+  return node("span", {class: "status-chip status-" + tone, title: explanation, "aria-label": explanation}, label);
+}
+
+function codePanel(row) {
+  const section = node("section", {class: "code-panel"});
+  section.append(node("h3", {}, row.status === "disputed" ? "Варианты кода" : "Код доступа"));
+  const values = row.status === "disputed" ? [row.code] : row.code.split(/\s+[+/]\s+/);
+  for (const value of values) {
+    const line = node("div", {class: "code-line"});
+    const code = node("strong", {class: "code-block"}, value);
+    line.append(code);
+    if (row.status !== "disputed") {
+      const copy = node("button", {type: "button", class: "copy-code", "aria-label": "Скопировать код " + value}, "Копировать");
+      copy.addEventListener("click", async () => {
+        try {
+          await navigator.clipboard.writeText(value);
+          copy.textContent = "Скопировано";
+        } catch {
+          const selected = document.createRange();
+          selected.selectNodeContents(code);
+          window.getSelection().removeAllRanges();
+          window.getSelection().addRange(selected);
+          copy.textContent = "Код выделен";
+        }
+      });
+      line.append(copy);
+    }
+    section.append(line);
+  }
+  return section;
+}
+
+function renderPointCard(row) {
+  const car = discoveries.cars[row.id];
+  const secret = row.audit?.type === "secret" ? row.audit : null;
+  const secretNames = {safe: "Секретный сейф", stash: "Скрытый тайник", lock: "Кодовая дверь"};
+  const eyebrow = node("div", {class: "kind-name kind-" + row.kind}, secret ? secretNames[secret.object] || "Скрытый тайник" : kinds[row.kind][1]);
+  const cardTitle = discovery === "cars" && car ? car.variant || car.model : row.name;
+  const {header, content} = cardFrame(cardTitle, eyebrow, Boolean(chosenGroup));
+  const local = areaLabel(row);
+  if (local) header.append(node("p", {class: "card-location"}, local));
+
+  const marked = progress.has(row.id);
+  const statuses = node("div", {class: "card-statuses", "aria-label": "Статусы точки"});
+  const access = accessStatus(row);
+  const evidenceLabels = {verified: "Сверено", random: "В игре", disputed: "Спорно", community: "От игроков"};
+  if (!(row.status === "random" && access) && !(row.status === "disputed" && access === "Код спорный")) {
+    statuses.append(statusChip(evidenceLabels[row.status], row.status, states[row.status]));
+  }
+  if (access) statuses.append(statusChip(access, row.status === "disputed" ? "disputed" : "access"));
+  statuses.append(statusChip(marked ? "Найдено" : "Не отмечено", marked ? "found" : "neutral"));
+  if (row.audit?.mappingUnverified) statuses.append(statusChip("Точное место не подтверждено", "neutral"));
+  else if (/ориентировоч|ближайшего ориентира|точка начала задания/i.test(row.note)) statuses.append(statusChip("Ориентир", "neutral"));
+  header.append(statuses);
+
+  const entryLoot = loot[row.id] || {};
+  const money = discoveries.cash[row.id];
+  const egg = discoveries.eggs[row.id];
+  const collection = discoveries.collections[row.collection];
+  if (secret?.location) content.append(fact("Где искать", secret.location));
+  if (car) content.append(vehiclePanel(car, discoveries.photos[row.id]));
+  if (money && !secret) content.append(moneyPanel(money));
+  const facts = node("div", {class: "card-facts"});
+  const instructions = car?.how || row.clue;
+  const reward = secret?.loot || (egg?.type === "encounter" ? "" : egg?.label || entryLoot.reward) || collection?.reward;
+  const contents = egg?.type === "encounter" ? egg.label || entryLoot.contents : entryLoot.contents;
+  const scene = secret?.loot || contents === instructions ? "" : contents;
+  const wasSame = reward && reward === scene;
+  if (reward || !car && !money && egg?.type !== "encounter") {
+    let rewardTitle = wasSame ? "Что внутри и что получишь" : "Что можно получить";
+    if (secret?.loot) rewardTitle = "Что внутри";
+    if (egg?.type === "unlock" && !secret?.loot) rewardTitle = "Что откроется";
+    facts.append(fact(rewardTitle, reward, "reward-fact"));
+  }
+  if (!wasSame && (scene || lockKinds.has(row.kind) && !money && !car && !secret?.loot)) {
+    const title = lockKinds.has(row.kind) ? "Что внутри" : "Что можно увидеть";
+    facts.append(fact(title, scene));
+  }
+  if (secret?.nearby) facts.append(fact("Что лежит рядом", secret.nearby));
+  if (facts.childElementCount) content.append(facts);
+  if (money && secret) content.append(moneyPanel(money));
+  if (row.code) content.append(codePanel(row));
+
+  if (instructions) {
+    const clue = node("section", {class: "card-instructions"});
+    const title = car ? "Как забрать машину" : lockKinds.has(row.kind) ? "Как открыть или попасть внутрь" :
+      egg?.type === "loot" ? "Как получить" : "Как найти";
+    clue.append(node("h3", {}, title), node("p", {}, instructions));
+    content.append(clue);
+  }
+  if (collection) {
+    content.append(fact("Как собирать", collection.how), fact("О коллекции", collection.note));
+    if (row.placePhoto) content.append(node("a", {class: "place-photo", href: row.placePhoto, target: "_blank", rel: "noopener noreferrer"}, "Посмотреть фото места ↗"));
+  }
+  if (row.note) content.append(node("p", {class: "detail-ghost"}, row.note));
+  if (egg?.note && egg.note.trim() !== instructions?.trim() && egg.note.trim() !== row.note?.trim()) {
+    content.append(node("p", {class: "detail-ghost"}, egg.note));
+  }
+
+  const sources = [...(row.sources || []), ...(collection?.sources || []), ...[entryLoot.source, car?.source, money?.source, egg?.source].filter(Boolean)];
+  const unique = [...new Map(sources.filter(source => /^https?:\/\//i.test(source.url)).map(source => [source.url, source])).values()];
+  if (unique.length) {
+    const references = node("details", {class: "card-sources"});
+    const links = node("ul");
+    for (const source of unique) {
+      const item = node("li");
+      item.append(node("a", {href: source.url, target: "_blank", rel: "noopener noreferrer"}, source.label));
+      links.append(item);
+    }
+    references.append(node("summary", {}, "Источники (" + unique.length + ")"), links);
+    content.append(references);
+  }
+
+  const actions = node("div", {class: "actions card-actions"});
+  const done = node("button", {type: "button", class: "found-action", "aria-pressed": marked}, marked ? "Найдено ✓" : "Отметить найденным");
+  done.addEventListener("click", () => {
+    if (progress.has(row.id)) progress.delete(row.id);
+    else progress.add(row.id);
+    try { localStorage.setItem(progressKey, JSON.stringify([...progress])); } catch {}
+    filterResults();
+    detail.querySelector(".found-action")?.focus({preventScroll: true});
+  });
+  actions.append(done);
+  if (hasPoint(row) && atlasLayout.dataset.view === "list") {
+    const show = node("button", {type: "button", class: "show-map"}, "На карте");
+    show.addEventListener("click", () => {
+      closeCard(true);
+      showView("map");
+      centerOn(row);
+      mapPanel.scrollIntoView({block: "nearest"});
+    });
+    actions.append(show);
+  }
+  detail.append(actions);
+}
+
+function renderGroupCard(group) {
+  const label = node("div", {class: "card-group-count"}, "Точки рядом · " + group.rows.length);
+  const {content} = cardFrame("Выбери точку", label);
+  const kindCounts = new Map();
+  for (const row of group.rows) kindCounts.set(row.kind, (kindCounts.get(row.kind) || 0) + 1);
+  const selection = kindCounts.has(group.kind) ? group.kind : "";
+  if (group.rows.length >= 8 && kindCounts.size > 1) {
+    const filters = node("div", {class: "cluster-filters", "aria-label": "Тип точек рядом"});
+    for (const [kind, count] of [["", group.rows.length], ...kindCounts.entries()]) {
+      const filter = node("button", {type: "button", "aria-pressed": kind === selection}, (kind ? kinds[kind][0] : "Все") + " " + count);
+      filter.addEventListener("click", () => {
+        group.kind = kind;
+        renderDetail();
+        detail.querySelector(".detail-content").scrollTop = 0;
+        detail.querySelector(".cluster-filters [aria-pressed=true]")?.focus({preventScroll: true});
+      });
+      filters.append(filter);
+    }
+    content.append(filters);
+  }
+  const results = node("ul", {class: "cluster-choices", "aria-label": "Точки рядом"});
+  const ordered = group.rows.filter(row => !selection || row.kind === selection)
+    .sort(discovery === "cash" || discovery === "banks" ? compareCash : (a, b) => Number(progress.has(a.id)) - Number(progress.has(b.id)));
+  for (const row of ordered) {
+    const item = node("li");
+    const button = pointButton(row, "cluster-option");
+    button.addEventListener("click", () => selectRow(row, false, true));
+    item.append(button);
+    results.append(item);
+  }
+  content.append(results);
+  if (view.size > 32) {
+    const actions = node("div", {class: "actions card-actions"});
+    const zoom = node("button", {type: "button"}, "Приблизить район");
+    zoom.addEventListener("click", () => {
+      closeCard();
+      centerMap(group.x, group.y, view.size * .52);
+    });
+    actions.append(zoom);
+    detail.append(actions);
+  }
+}
+
+function renderDetail() {
+  const dock = mobile.matches ? mobileDetail : detailDock;
+  if (detail.parentNode !== dock) dock.append(detail);
+  const active = detailOpen && (chosen || chosenGroup);
+  const key = active ? chosen?.id || "group" : null;
+  const scroll = detailKey === key ? detail.querySelector(".detail-content")?.scrollTop || 0 : 0;
+  if (detailKey !== key) mobileDetail.dataset.expanded = "false";
+  detailKey = key;
+  detail.replaceChildren();
+  detail.hidden = !active;
+  if ((!mobile.matches || !active) && mobileDetail.open) mobileDetail.close();
+  if (!active) return;
+
+  if (chosen) renderPointCard(chosen);
+  else renderGroupCard(chosenGroup);
+  if (mobile.matches) {
+    attachSheetControl();
+    if (!mobileDetail.open) mobileDetail.showModal();
+    updateSheetControl();
+  }
+  detail.querySelector(".detail-content").scrollTop = scroll;
+}
+
+function attachSheetControl() {
+  let actions = detail.querySelector(".card-actions");
+  if (!actions) {
+    actions = node("div", {class: "actions card-actions"});
+    detail.append(actions);
+  }
+  const expand = node("button", {type: "button", class: "expand-card", "aria-controls": "mobileDetail"}, "Развернуть");
+  expand.addEventListener("click", () => {
+    mobileDetail.dataset.expanded = String(mobileDetail.dataset.expanded !== "true");
+    updateSheetControl();
+  });
+  actions.append(expand);
+}
+
+function updateSheetControl() {
+  const expand = detail.querySelector(".expand-card");
+  const content = detail.querySelector(".detail-content");
+  const expanded = mobileDetail.dataset.expanded === "true";
+  expand.textContent = expanded ? "Свернуть" : "Развернуть";
+  expand.setAttribute("aria-expanded", expanded);
+  expand.hidden = !expanded && content.scrollHeight <= content.clientHeight + 1;
+}
+
+function closeCard(keepSelection = false) {
+  detailOpen = false;
+  chosenGroup = null;
+  if (!keepSelection) chosen = null;
+  renderDetail();
+  renderList();
+  requestMap();
+}
+
+function openGroup(group) {
+  chosen = null;
+  chosenGroup = {...group, rows: [...group.rows]};
+  detailOpen = true;
+  renderDetail();
+  renderList();
+}
+
+function showView(mode) {
+  atlasLayout.dataset.view = mode;
+  for (const option of viewOptions) {
+    option.setAttribute("aria-pressed", option.dataset.view === mode);
+  }
+  if (mode === "map") requestMap();
+}
+
+function measureMapOffset() {
+  if (!mobile.matches) return;
+  const bottom = toolbar.getBoundingClientRect().bottom + window.scrollY;
+  mapPanel.style.setProperty("--map-offset", Math.ceil(bottom) + "px");
+  if (mobileDetail.open) updateSheetControl();
+}
+
+function arrangeMobileControls() {
+  const filterTarget = document.getElementById(mobile.matches ? "filterDock" : "filterHome");
+  const viewTarget = document.getElementById(mobile.matches ? "mobileViewDock" : "viewHome");
+  filterTarget.append(filterFields);
+  viewTarget.append(viewSwitch);
+  if (!mobile.matches && filterDialog.open) filterDialog.close();
+  measureMapOffset();
+  renderDetail();
+}
+
+function hasPoint(row) {
+  return !row.audit?.mappingUnverified && Number.isFinite(row.x) && Number.isFinite(row.y);
+}
+
+function selectRow(row, focusMap, keepGroup = false) {
+  if (!keepGroup) chosenGroup = null;
+  chosen = row;
+  detailOpen = true;
+  for (const button of list.querySelectorAll(".result-item[data-id]")) {
+    button.setAttribute("aria-pressed", button.dataset.id === row.id);
+  }
+  renderDetail();
+  if (focusMap && hasPoint(row) && !mobile.matches) centerOn(row);
+  else requestMap();
+}
+
+function centerOn(row) {
+  centerMap(row.x, row.y, Math.min(view.size, 280));
+}
+
+function cursorPosition(x, y) {
+  const point = svg.createSVGPoint();
+  point.x = x;
+  point.y = y;
+  return point.matrixTransform(svg.getScreenCTM().inverse());
+}
+
+function requestMap() {
+  if (!scheduled) scheduled = requestAnimationFrame(renderMap);
+}
+
+function renderMap() {
+  scheduled = 0;
+  if (!mapPanel.clientWidth || !mapPanel.clientHeight) return;
+  const fragment = document.createDocumentFragment();
+  const actualWidth = Math.max(250, Math.min(mapPanel.clientWidth, mapPanel.clientHeight));
+  const visual = Math.max(view.width / mapPanel.clientWidth, view.height / mapPanel.clientHeight);
+  for (const label of svg.querySelectorAll(".region-name,.poi-name,.water-name")) {
+    const regionName = label.classList.contains("region-name");
+    const font = regionName ? (actualWidth < 430 ? 10 : 14) : (actualWidth < 430 ? 7.5 : 10);
+    label.style.fontSize = font * visual + "px";
+    if (!label.classList.contains("water-name")) label.style.strokeWidth = 2.6 * visual + "px";
+  }
+  const touch = coarse.matches || mobile.matches;
+  const step = Math.max(1.7, visual * (touch ? 38 : 28));
+  const candidates = visible.filter(row => hasPoint(row) &&
+    row.x >= view.x - step && row.x <= view.x + view.width + step &&
+    row.y >= view.y - step && row.y <= view.y + view.height + step
+  );
+  for (const group of groupAtlasPoints(candidates, step)) {
+    const {rows, x, y} = group;
+    const row = rows[0];
+    const isCluster = rows.length > 1;
+    const selected = rows.some(item => item.id === chosen?.id);
+    const mixed = isCluster && rows.some(item => item.kind !== row.kind);
+    const complete = rows.every(item => progress.has(item.id));
+    const money = (discovery === "cash" || discovery === "banks") && !isCluster ? discoveries.cash[row.id] : null;
+    const car = discovery === "cars" && !isCluster ? discoveries.cars[row.id] : null;
+    const label = isCluster ? "Выбрать точку · " + rows.length : (car?.variant || row.name) + (money ? " · " + cashAmount(money) : "") + (row.status === "disputed" ? " · Спорный" : "") + (complete ? " · Найдено" : "");
+    const marker = shape("g", {
+      class: ["marker", mixed ? "kind-mixed" : "kind-" + row.kind, isCluster ? "cluster" : "", selected ? "chosen" : "", complete ? "watched" : ""].filter(Boolean).join(" "),
+      transform: "translate(" + x + " " + y + ") scale(" + visual + ")", "aria-label": label, role: "button", tabindex: "0"
+    });
+    const title = shape("title");
+    title.textContent = label;
+    marker.append(title, shape("circle", {r: touch ? 19 : 14, fill: "transparent"}), shape("circle", {r: isCluster ? Math.min(17, 10.5 + Math.sqrt(rows.length)) : selected ? 9 : 7, class:"marker-ring"}));
+    if (isCluster) {
+      const count = shape("text", {class:"marker-count"});
+      count.textContent = rows.length;
+      marker.append(count);
+    } else if (complete) {
+      marker.append(shape("path", {d: "M-3.3 0-1 2.4 3.8-3.2", class: "marker-check"}));
+    } else marker.append(shape("circle", {r: selected ? 3.3 : 2.45, class:"marker-core"}));
+    if (Number.isFinite(money?.max)) {
+      const amount = shape("text", {class: "cash-pin", y: -11});
+      const short = money.max >= 1000 ? (Math.round(money.max / 100) / 10).toLocaleString("ru-RU") + "k" : money.max;
+      amount.textContent = "$" + short;
+      marker.append(amount);
+    }
+    const activate = () => isCluster ? openGroup(group) : selectRow(row, false);
+    marker.addEventListener("click", activate);
+    marker.addEventListener("keydown", event => {
+      if (event.key === "Enter" || event.key === " ") { event.preventDefault(); activate(); }
+    });
+    fragment.append(marker);
+  }
+  markerLayer.replaceChildren(fragment);
+}
+
+list.addEventListener("click", event => {
+  const button = event.target.closest("button");
+  if (button?.dataset.id) selectRow(pointIndex.get(button.dataset.id), true);
+  if (button?.dataset.more) {
+    const keep = list.scrollTop;
+    listLimit += 90;
+    renderList();
+    list.scrollTop = keep;
+  }
+});
+search.addEventListener("input", () => {
+  if (mobile.matches && search.value.trim().length >= 2) showView("list");
+  filterResults();
+});
+search.addEventListener("keydown", event => {
+  if (event.key === "Enter" && mobile.matches) {
+    showView("list");
+    search.blur();
+  }
+});
+region.addEventListener("change", () => {
+  filterResults();
+  const onMap = visible.filter(hasPoint);
+  if (!region.value) resetMap();
+  else if (onMap.length) {
+    const xs = onMap.map(row => row.x);
+    const ys = onMap.map(row => row.y);
+    const loX = Math.min(...xs), hiX = Math.max(...xs), loY = Math.min(...ys), hiY = Math.max(...ys);
+    fitMap({minX: loX, maxX: hiX, minY: loY, maxY: hiY});
+  }
+});
+verification.addEventListener("change", filterResults);
+rewardFilter.addEventListener("change", filterResults);
+unseen.addEventListener("change", filterResults);
+for (const input of [minimumCash, cashMethod, eggOutcome, hasCarPhoto, ownCarOnly, secretObject, bankType, collectionType]) {
+  input.addEventListener("change", filterResults);
+}
+discoveryModes.addEventListener("click", event => {
+  const button = event.target.closest("[data-discovery]");
+  if (button) setDiscovery(button.dataset.discovery);
+});
+filterToggle.addEventListener("click", () => filterDialog.showModal());
+document.getElementById("closeFilters").addEventListener("click", () => filterDialog.close());
+document.getElementById("applyFilters").addEventListener("click", () => {
+  filterDialog.close();
+  if (discovery) showView("list");
+});
+filterMapAction.addEventListener("click", () => {
+  filterDialog.close();
+  showView("map");
+});
+document.getElementById("resetFilters").addEventListener("click", () => {
+  region.value = "";
+  verification.value = "";
+  rewardFilter.checked = false;
+  unseen.checked = false;
+  minimumCash.value = "0";
+  cashMethod.value = "";
+  eggOutcome.value = "";
+  hasCarPhoto.checked = false;
+  ownCarOnly.checked = false;
+  secretObject.value = "";
+  bankType.value = "";
+  collectionType.value = "";
+  setDiscovery("");
+  resetMap();
+});
+filterDialog.addEventListener("click", event => {
+  if (event.target === filterDialog) filterDialog.close();
+});
+document.getElementById("zoomIn").addEventListener("click", () => zoomAt(.69));
+document.getElementById("zoomOut").addEventListener("click", () => zoomAt(1.45));
+document.getElementById("resetMap").addEventListener("click", resetMap);
+for (const option of viewOptions) {
+  option.addEventListener("click", () => showView(option.dataset.view));
+}
+mobileDetail.addEventListener("cancel", event => {
+  event.preventDefault();
+  closeCard();
+});
+mobileDetail.addEventListener("click", event => {
+  if (event.target === mobileDetail) closeCard();
+});
+mobile.addEventListener("change", arrangeMobileControls);
+
+svg.addEventListener("wheel", event => {
+  if (event.deltaY === 0) return;
+  event.preventDefault();
+  const point = cursorPosition(event.clientX, event.clientY);
+  zoomAt(event.deltaY > 0 ? 1.24 : .81, point.x, point.y);
+}, {passive: false});
+
+installAtlasGestures({svg, view, setMap, cursorPosition, zoomAt});
+new ResizeObserver(resizeMap).observe(mapPanel);
+const toolbarObserver = new ResizeObserver(measureMapOffset);
+toolbarObserver.observe(masthead);
+toolbarObserver.observe(toolbar);
+arrangeMobileControls();
+resizeMap();
+const requestedCollection = new URLSearchParams(location.search).get("collection");
+if (requestedCollection === "all" || Object.hasOwn(discoveries.collections, requestedCollection)) {
+  collectionType.value = requestedCollection === "all" ? "" : requestedCollection;
+  setDiscovery("collections");
+} else filterResults();
