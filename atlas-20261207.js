@@ -375,6 +375,15 @@ let detailOpen = false;
 let detailKey = null;
 let category = "";
 let discovery = "";
+let mapContext = "filtered";
+const portalRows = data.entries.filter(row => /^vice-city-portal-\d{3}$/.test(row.id) && hasPoint(row));
+const mapScope = node("button", {type: "button", class: "map-scope", hidden: ""}, "Показать все точки");
+mapPanel.append(mapScope);
+mapScope.addEventListener("click", () => {
+  mapContext = mapContext === "filtered" ? "all" : "filtered";
+  closeCard();
+  updateMapScope();
+});
 let scheduled = 0;
 let listLimit = 90;
 
@@ -444,7 +453,7 @@ function filterResults() {
   if (discovery === "secrets") visible.sort((a, b) => Number(a.audit?.object !== "safe") - Number(b.audit?.object !== "safe") ||
     Number(b.status === "verified") - Number(a.status === "verified"));
   if (discovery === "cars") visible.sort((a, b) => Number(Boolean(discoveries.photos[b.id])) - Number(Boolean(discoveries.photos[a.id])));
-  const available = new Set(visible.map(row => row.id));
+  const available = new Set((atlasLayout.dataset.view === "map" ? mapRows() : visible).map(row => row.id));
   if (chosen && !available.has(chosen.id)) chosen = null;
   if (chosenGroup) {
     chosenGroup.rows = chosenGroup.rows.filter(row => available.has(row.id));
@@ -469,7 +478,22 @@ function filterResults() {
   requestMap();
 }
 
+function mapRows() {
+  if (mapContext === "portal") return portalRows;
+  if (mapContext === "all") return data.entries.filter(row => !row.audit?.duplicateOf &&
+    (!row.modeOnly || row.modeOnly === "collections") && (!unseen.checked || !progress.has(row.id)));
+  return visible;
+}
+
+function updateMapScope() {
+  mapScope.hidden = discovery !== "top" && mapContext === "filtered";
+  mapScope.textContent = mapContext === "portal" ? "Маршрут Vice City · к фильтру" :
+    mapContext === "all" ? "Все точки · к фильтру" : "Показать все точки";
+  mapQty.textContent = mapRows().filter(hasPoint).length.toLocaleString("ru-RU");
+}
+
 function setDiscovery(mode) {
+  mapContext = "filtered";
   discovery = mode;
   topShortcut.setAttribute("aria-pressed", mode === "top");
   for (const button of discoveryModes.querySelectorAll("button")) {
@@ -698,7 +722,7 @@ function renderList() {
   if (!visible.length) fragment.append(node("li", {class: "result-sub"}, "Совпадений нет. Измените запрос или фильтры."));
   list.replaceChildren(fragment);
   const geocoded = visible.filter(hasPoint).length;
-  mapQty.textContent = geocoded.toLocaleString("ru-RU");
+  updateMapScope();
   listQty.textContent = visible.length.toLocaleString("ru-RU");
   const headings = {top: "Топ пасхалок", collections: "Коллекции", cars: "Уникальные авто", cash: "Деньги вне банков", eggs: "Пасхалки и секреты", secrets: "Секретные сейфы и тайники", banks: "Банковские ограбления"};
   const baseCount = data.entries.filter(row => (!row.modeOnly || row.modeOnly === "collections" && search.value.trim()) && !row.audit?.duplicateOf).length;
@@ -769,7 +793,7 @@ function codePanel(row) {
   return section;
 }
 
-function walkthroughPanel(steps, isOpen) {
+function walkthroughPanel(row, steps, isOpen) {
   const panel = node("details", {class: "card-walkthrough"});
   panel.open = isOpen;
   const title = node("summary", {}, "Пошаговая инструкция");
@@ -777,6 +801,21 @@ function walkthroughPanel(steps, isOpen) {
   const sequence = node("ol");
   for (const step of steps) sequence.append(node("li", {}, step));
   panel.append(title, sequence);
+  if (row.id === "vice-city-portal-001" && portalRows.length) {
+    const route = node("button", {type: "button", class: "walkthrough-map"}, "Все 14 точек маршрута на карте");
+    route.addEventListener("click", () => {
+      mapContext = "portal";
+      closeCard();
+      showView("map");
+      resizeMap();
+      fitMap({
+        minX: Math.min(...portalRows.map(point => point.x)), maxX: Math.max(...portalRows.map(point => point.x)),
+        minY: Math.min(...portalRows.map(point => point.y)), maxY: Math.max(...portalRows.map(point => point.y))
+      });
+      mapPanel.scrollIntoView({block: "nearest"});
+    });
+    panel.append(route);
+  }
   panel.addEventListener("toggle", () => {
     if (mobileDetail.open && panel.isConnected) updateSheetControl();
   });
@@ -793,7 +832,7 @@ function renderPointCard(row, walkthroughOpen = false) {
   const featured = topRank.get(row.id);
   if (featured) content.append(fact("Почему в топе · #" + featured.rank, featured.reason));
   const steps = Object.hasOwn(topWalkthroughs, row.id) ? topWalkthroughs[row.id] : null;
-  if (steps) content.append(walkthroughPanel(steps, walkthroughOpen));
+  if (steps) content.append(walkthroughPanel(row, steps, walkthroughOpen));
   const local = areaLabel(row);
   if (local) header.append(node("p", {class: "card-location"}, local));
 
@@ -881,8 +920,10 @@ function renderPointCard(row, walkthroughOpen = false) {
   if (hasPoint(row) && atlasLayout.dataset.view === "list") {
     const show = node("button", {type: "button", class: "show-map"}, "На карте");
     show.addEventListener("click", () => {
+      if (discovery === "top") mapContext = "all";
       closeCard(true);
       showView("map");
+      resizeMap();
       centerOn(row);
       mapPanel.scrollIntoView({block: "nearest"});
     });
@@ -1004,6 +1045,11 @@ function showView(mode) {
   for (const option of viewOptions) {
     option.setAttribute("aria-pressed", option.dataset.view === mode);
   }
+  if (mode === "list") {
+    mapContext = "filtered";
+    if (chosen && !visible.some(row => row.id === chosen.id)) closeCard();
+  }
+  updateMapScope();
   if (mode === "map") requestMap();
 }
 
@@ -1069,11 +1115,14 @@ function renderMap() {
   }
   const touch = coarse.matches || mobile.matches;
   const step = Math.max(1.7, visual * (touch ? 38 : 28));
-  const candidates = visible.filter(row => hasPoint(row) &&
+  const candidates = mapRows().filter(row => hasPoint(row) &&
     row.x >= view.x - step && row.x <= view.x + view.width + step &&
     row.y >= view.y - step && row.y <= view.y + view.height + step
   );
-  for (const group of groupAtlasPoints(candidates, step)) {
+  const selectedPin = candidates.find(row => row.id === chosen?.id);
+  const groups = groupAtlasPoints(selectedPin ? candidates.filter(row => row !== selectedPin) : candidates, step);
+  if (selectedPin) groups.push({rows: [selectedPin], x: selectedPin.x, y: selectedPin.y});
+  for (const group of groups) {
     const {rows, x, y} = group;
     const row = rows[0];
     const isCluster = rows.length > 1;
@@ -1085,7 +1134,8 @@ function renderMap() {
     const label = isCluster ? "Выбрать точку · " + rows.length : (car?.variant || row.name) + (money ? " · " + cashAmount(money) : "") + (row.status === "disputed" ? " · Спорный" : "") + (complete ? " · Найдено" : "");
     const marker = shape("g", {
       class: ["marker", mixed ? "kind-mixed" : "kind-" + row.kind, isCluster ? "cluster" : "", selected ? "chosen" : "", complete ? "watched" : ""].filter(Boolean).join(" "),
-      transform: "translate(" + x + " " + y + ") scale(" + visual + ")", "aria-label": label, role: "button", tabindex: "0"
+      transform: "translate(" + x + " " + y + ") scale(" + visual + ")", "aria-label": label,
+      "data-point-id": isCluster ? "" : row.id, role: "button", tabindex: "0"
     });
     const title = shape("title");
     title.textContent = label;
