@@ -680,6 +680,7 @@ h1 { margin: 3px 0 2px; font-size: clamp(2.45rem, 5vw, 4.7rem); line-height: .96
 }
 .atlas-base-town text { fill: #fff0c1; font-weight: 760; }
 .atlas-base-landmark circle { fill: #d3ded3; stroke: #19292f; stroke-width: .8; }
+.atlas-base-leader { stroke: #bbd0cc; stroke-width: .8; opacity: .73; }
 .atlas-route-shield rect { fill: #213d51; stroke: #adc8d5; stroke-width: .85; }
 .atlas-route-shield text { fill: #eef4ed; font-weight: 780; }
 #atlas[data-detail-band="regional"] .grid-line { opacity: .12; }
