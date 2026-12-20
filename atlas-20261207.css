@@ -614,3 +614,9 @@ h1 { margin: 3px 0 2px; font-size: clamp(2.45rem, 5vw, 4.7rem); line-height: .96
 .kind-vehicle { --category: #89d3ff; }
 .kind-bank { --category: #c7dce5; }
 .detail-content > .card-fact { margin-bottom: 8px; }
+
+/* Featured shortcut stays outside the mobile filter sheet. */
+.top-shortcut { display: none; }
+@media (max-width: 700px) {
+  .controls .top-shortcut { display: block; grid-column: 1 / -1; min-height: 44px; }
+}

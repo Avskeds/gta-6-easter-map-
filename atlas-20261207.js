@@ -4,6 +4,169 @@ const data = JSON.parse(document.getElementById("catalog").textContent);
 const loot = JSON.parse(document.getElementById("point-rewards").textContent);
 const discoveries = JSON.parse(document.getElementById("discovery-data").textContent);
 data.entries.push(...discoveries.extra);
+
+// Editorial shortlist, one entry per discovery chain. Rank and reason are not a game guarantee.
+const topPicks = [
+  [
+    "vice-city-portal-001",
+    "Портал в Vice City 2002: целая цепочка с узнаваемым финалом.",
+    "https://www.youtube.com/watch?v=gNMTCbS8Ytg"
+  ],
+  [
+    "random-event-589",
+    "Ночная встреча с НЛО не заканчивается похищением.",
+    "https://www.youtube.com/watch?v=zndq9883JDw"
+  ],
+  [
+    "easter-egg-075",
+    "Ночная история у маяка с призрачным кораблём и особым ножом.",
+    "https://www.videogameschronicle.com/guide/gta-6-cursed-knife-ghost-ship-easter-egg-walkthrough/"
+  ],
+  [
+    "players-hyde-island-lucia-bomb-collar-hunt",
+    "Необычное самостоятельное испытание за Люсию на острове.",
+    "https://www.youtube.com/watch?v=MjGWFe81n5I"
+  ],
+  [
+    "random-event-409",
+    "Случайная встреча с болотным Бигфутом в цепочке Кирка.",
+    "https://www.youtube.com/watch?v=D7KLT5aMvvk"
+  ],
+  [
+    "easter-egg-072",
+    "Пёс сам катается на гидроцикле и может отвезти на свой остров.",
+    "https://www.youtube.com/watch?v=KPmMFfUvslg"
+  ],
+  [
+    "easter-egg-010",
+    "Отсылка к Silent Hill спрятана внутри гостиницы, а не только на вывеске.",
+    "https://www.youtube.com/watch?v=jKoT95Pu2YA"
+  ],
+  [
+    "game:russo-memorial",
+    "Одна точка входа в цепочку с мемориалом, тайниками и бункерами.",
+    "https://www.youtube.com/watch?v=Xl0cSscFAkE"
+  ],
+  [
+    "easter-egg-235",
+    "Дорога действительно играет знакомую мелодию пейджера GTA III.",
+    "https://www.youtube.com/watch?v=hWhARJTxVqU"
+  ],
+  [
+    "standout-vehicle-086",
+    "Не просто отсылка к «Форсажу»: зелёную Penumbra FF можно забрать.",
+    "https://x.com/brewski77/status/2123437997068611884"
+  ],
+  [
+    "easter-egg-003",
+    "Две детали в одной локации отсылают к сериалу «Декстер».",
+    "https://www.youtube.com/watch?v=V9JgeA64VYE&t=97s"
+  ],
+  [
+    "easter-egg-275",
+    "Нефритовую маску Undead Nightmare можно увидеть на картинах.",
+    "https://www.reddit.com/r/GTA6/comments/1ylvdpo/undead_nightmare_reference/"
+  ],
+  [
+    "easter-egg-044",
+    "Отсылка к Super Mario, которую легко узнать на месте.",
+    "https://www.youtube.com/watch?v=VBzw9tsKUwI"
+  ]
+];
+const topRank = new Map(topPicks.map(([id, reason, evidence], i) => [id, {rank: i + 1, reason, evidence}]));
+
+const correctionRows = [
+  [
+    "easter-egg-235",
+    "Музыкальная дорога I‑297",
+    "Musical Road",
+    "Millport",
+    "I‑297",
+    "Проедь по ребристой полосе на отмеченном участке. Прислушайся: дорожные насечки воспроизводят мелодию пейджера из GTA III.",
+    624.58,
+    212.7,
+    "https://www.youtube.com/watch?v=u8BoPZq8XaU"
+  ],
+  [
+    "easter-egg-275",
+    "Нефритовая маска из Undead Nightmare",
+    "Red Dead Redemption: Undead Nightmare Paintings",
+    "Vice City",
+    "Rialto / Vespucci",
+    "Зайди в гаражную художественную мастерскую и посмотри на картины с нефритовой маской. Это отсылка на картине, а не переключатель режима зомби.",
+    718.02,
+    463.08,
+    "https://allgtaworld.com/guides/gta-6-rialto-jade-mask-paintings-undead-nightmare"
+  ],
+  [
+    "hidden-package-029",
+    "Фламинго во дворе Key Lento",
+    "Cocaine Flamingo",
+    "Leonida Keys",
+    "Key Lento",
+    "Осмотри левую часть переднего двора. В режиме Focus фигурка подсвечивается.",
+    574.03,
+    848.3
+  ],
+  [
+    "cocaine-flamingo-066",
+    "Фламинго между контейнерами",
+    "Cocaine Flamingo",
+    "",
+    "",
+    "Ищи полузатопленную фигурку между двумя грузовыми контейнерами.",
+    407.46,
+    109.79
+  ],
+  [
+    "cocaine-flamingo-067",
+    "Фламинго у угла здания",
+    "Cocaine Flamingo",
+    "",
+    "",
+    "Осмотри наружный угол здания в точке на карте.",
+    264.71,
+    567.57
+  ],
+  [
+    "cocaine-flamingo-068",
+    "Фламинго на тренировочном поле для гольфа",
+    "Cocaine Flamingo",
+    "",
+    "",
+    "Ищи фигурку на площадке для отработки ударов на гольф-поле.",
+    342.86,
+    327.71
+  ]
+];
+
+// Coordinate/description adaptation from Open GTA 6 Map, CC BY 4.0.
+// https://github.com/fbritoferreira/gta6 · https://creativecommons.org/licenses/by/4.0/
+// Upstream removed hidden-package-024 as an incorrect position; do not recycle its progress ID.
+data.entries = data.entries.filter(row => row.id !== "hidden-package-024");
+const existingIds = new Set(data.entries.map(row => row.id));
+for (const [id, name, originalName, region, area, clue, x, y, walkthrough] of correctionRows) {
+  if (existingIds.has(id)) continue;
+  const isEgg = id.startsWith("easter-egg-");
+  const sources = [{label: "Open GTA 6 Map · CC BY 4.0", url: "https://fbritoferreira.github.io/gta6/?id=" + id}];
+  if (walkthrough) sources.unshift({label: "Прохождение / место на карте", url: walkthrough});
+  data.entries.push({
+    id, name, originalName, region, area, clue, x, y, note: "", sources, code: null,
+    kind: isEgg ? "egg" : "collectible", status: isEgg ? "verified" : "community",
+    ...(isEgg ? {} : {collection: "flamingo", modeOnly: "collections"})
+  });
+}
+discoveries.eggs["easter-egg-235"] ||= {type: "encounter", label: "Мелодия пейджера GTA III"};
+discoveries.eggs["easter-egg-275"] ||= {type: "encounter", label: "Картины с нефритовой маской"};
+for (const row of data.entries) {
+  const featured = topRank.get(row.id);
+  if (!featured) continue;
+  row.sources = [{label: "Подтверждение находки", url: featured.evidence}, ...(row.sources || [])];
+  if (row.id === "players-hyde-island-lucia-bomb-collar-hunt") {
+    row.note = "Метка показывает район события на Hyde Island, а не гарантированную точку срабатывания.";
+  }
+}
+
 const kinds = {
   egg: ["Пасхалки", "Пасхалка"], mystery: ["Загадки", "Загадка или подсказка"],
   safe: ["Сейфы вне банков", "Сейф"], garage: ["Гаражи", "Гараж"], door: ["Двери", "Замок или дверь"], vehicle: ["Авто", "Уникальное авто"],
@@ -66,6 +229,14 @@ const filterActionLabel = document.getElementById("filterActionLabel");
 const viewSwitch = document.getElementById("viewSwitch");
 const masthead = document.querySelector(".masthead");
 const toolbar = document.querySelector(".controls");
+const topMode = node("button", {type: "button", class: "discovery-mode", "data-discovery": "top",
+  "aria-pressed": "false"}, "★ Топ пасхалок");
+discoveryModes.insertBefore(topMode, discoveryModes.children[1]);
+const topShortcut = node("button", {type: "button", class: "discovery-mode top-shortcut",
+  "aria-pressed": "false"}, "★ Топ пасхалок");
+filterToggle.after(topShortcut);
+const updateDate = document.querySelector(".date strong");
+if (updateDate) updateDate.textContent = "21 декабря 2026";
 const progressKey = "leonida-atlas-visited-2026-12-06";
 const {view, setMap, centerMap, resetMap, fitMap, zoomAt, resizeMap} = createAtlasViewport({
   svg, mapPanel, mobile, points: data.entries, requestMap
@@ -142,6 +313,7 @@ function filterResults() {
     (!unseen.checked || !progress.has(row.id)) &&
     words.every(word => row.searchIndex.includes(word))
   );
+  if (discovery === "top") visible.sort((a, b) => topRank.get(a.id).rank - topRank.get(b.id).rank);
   if (discovery === "cash" || discovery === "banks") visible.sort(compareCash);
   if (discovery === "secrets") visible.sort((a, b) => Number(a.audit?.object !== "safe") - Number(b.audit?.object !== "safe") ||
     Number(b.status === "verified") - Number(a.status === "verified"));
@@ -173,6 +345,7 @@ function filterResults() {
 
 function setDiscovery(mode) {
   discovery = mode;
+  topShortcut.setAttribute("aria-pressed", mode === "top");
   for (const button of discoveryModes.querySelectorAll("button")) {
     button.setAttribute("aria-pressed", button.dataset.discovery === mode);
   }
@@ -185,6 +358,7 @@ function setDiscovery(mode) {
 
 function matchesDiscovery(row) {
   if (row.audit?.duplicateOf) return false;
+  if (discovery === "top") return topRank.has(row.id);
   if (discovery === "collections") return Boolean(row.collection && (!collectionType.value || row.collection === collectionType.value));
   if (row.modeOnly && row.modeOnly !== discovery) {
     if (row.modeOnly !== "collections" || discovery || !search.value.trim()) return false;
@@ -354,7 +528,9 @@ function pointButton(row, className = "result-item") {
     button.append(node("span", {class: "dot", "aria-hidden": true}));
   }
   const title = discovery === "cars" && car ? car.model : row.name;
-  text.append(node("strong", {}, title));
+  const featured = discovery === "top" ? topRank.get(row.id) : null;
+  text.append(node("strong", {}, featured ? featured.rank + ". " + title : title));
+  if (featured) text.append(node("small", {class: "point-reward"}, featured.reason));
   if (discovery === "cars" && car?.variant) text.append(node("small", {class: "point-meta"}, car.variant));
   if (discovery === "cars" && car && carAvailability(car)) text.append(node("small", {class: "point-reward"}, carAvailability(car)));
   text.append(node("small", {class: "point-meta"}, [kinds[row.kind][1], local].filter(Boolean).join(" · ")));
@@ -398,10 +574,10 @@ function renderList() {
   const geocoded = visible.filter(hasPoint).length;
   mapQty.textContent = geocoded.toLocaleString("ru-RU");
   listQty.textContent = visible.length.toLocaleString("ru-RU");
-  const headings = {collections: "Коллекции", cars: "Уникальные авто", cash: "Деньги вне банков", eggs: "Пасхалки и секреты", secrets: "Секретные сейфы и тайники", banks: "Банковские ограбления"};
+  const headings = {top: "Топ пасхалок", collections: "Коллекции", cars: "Уникальные авто", cash: "Деньги вне банков", eggs: "Пасхалки и секреты", secrets: "Секретные сейфы и тайники", banks: "Банковские ограбления"};
   const baseCount = data.entries.filter(row => (!row.modeOnly || row.modeOnly === "collections" && search.value.trim()) && !row.audit?.duplicateOf).length;
   summary.textContent = (headings[discovery] || "Находки") + " · " + visible.length.toLocaleString("ru-RU") + (discovery ? "" : " из " + baseCount.toLocaleString("ru-RU"));
-  const subtitle = discovery === "cash" || discovery === "banks" ? "По верхней сумме · " :
+  const subtitle = discovery === "top" ? "Редакционная подборка · " : discovery === "cash" || discovery === "banks" ? "По верхней сумме · " :
     discovery === "cars" ? "С фото " + visible.filter(row => discoveries.photos[row.id]).length + " · " : "";
   summaryExtra.textContent = subtitle + geocoded.toLocaleString("ru-RU") + " на карте" + (visible.length > geocoded ? " · " + (visible.length - geocoded) + " без координат" : "");
 }
@@ -474,6 +650,8 @@ function renderPointCard(row) {
   const eyebrow = node("div", {class: "kind-name kind-" + row.kind}, secret ? secretNames[secret.object] || "Скрытый тайник" : kinds[row.kind][1]);
   const cardTitle = discovery === "cars" && car ? car.variant || car.model : row.name;
   const {header, content} = cardFrame(cardTitle, eyebrow, Boolean(chosenGroup));
+  const featured = topRank.get(row.id);
+  if (featured) content.append(fact("Почему в топе · #" + featured.rank, featured.reason));
   const local = areaLabel(row);
   if (local) header.append(node("p", {class: "card-location"}, local));
 
@@ -832,6 +1010,11 @@ discoveryModes.addEventListener("click", event => {
   const button = event.target.closest("[data-discovery]");
   if (button) setDiscovery(button.dataset.discovery);
 });
+topShortcut.addEventListener("click", () => {
+  const opening = discovery !== "top";
+  setDiscovery(opening ? "top" : "");
+  if (opening) showView("list");
+});
 filterToggle.addEventListener("click", () => filterDialog.showModal());
 document.getElementById("closeFilters").addEventListener("click", () => filterDialog.close());
 document.getElementById("applyFilters").addEventListener("click", () => {
@@ -891,7 +1074,10 @@ toolbarObserver.observe(toolbar);
 arrangeMobileControls();
 resizeMap();
 const requestedCollection = new URLSearchParams(location.search).get("collection");
-if (requestedCollection === "all" || Object.hasOwn(discoveries.collections, requestedCollection)) {
+if (new URLSearchParams(location.search).get("top") === "1") {
+  setDiscovery("top");
+  showView("list");
+} else if (requestedCollection === "all" || Object.hasOwn(discoveries.collections, requestedCollection)) {
   collectionType.value = requestedCollection === "all" ? "" : requestedCollection;
   setDiscovery("collections");
 } else filterResults();
