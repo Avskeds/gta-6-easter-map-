@@ -1170,6 +1170,17 @@ function renderBasemapDetail(visual, groups, touch) {
       rows[0].id === chosen?.id ? 13 : 10;
     return boxAt(screenX(x), screenY(y), 2 * radius, 2 * radius);
   });
+  // Use the onscreen chrome rather than assuming fixed control sizes.
+  const svgRect = svg.getBoundingClientRect();
+  const originX = svgRect.left + Math.max(0, svgRect.width - extentX) / 2;
+  const originY = svgRect.top + Math.max(0, svgRect.height - extentY) / 2;
+  for (const overlay of mapPanel.querySelectorAll(".zoom,.north,.map-scope,.map-caption")) {
+    const box = overlay.getBoundingClientRect();
+    if (box.width && box.height) used.push({
+      l: box.left - originX - 4, r: box.right - originX + 4,
+      t: box.top - originY - 4, b: box.bottom - originY + 4
+    });
+  }
   for (const label of svg.querySelectorAll(".region-name,.poi-name,.water-name")) {
     const font = (parseFloat(label.style.fontSize) || parseFloat(getComputedStyle(label).fontSize)) / visual;
     const w = label.textContent.length * font * .7 + 7;
