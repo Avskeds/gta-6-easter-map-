@@ -657,3 +657,6 @@ h1 { margin: 3px 0 2px; font-size: clamp(2.45rem, 5vw, 4.7rem); line-height: .96
 .card-walkthrough li { padding-left: 3px; margin-bottom: 7px; }
 .card-walkthrough li:last-child { margin-bottom: 0; }
 .card-walkthrough li::marker { color: #a7e7c7; font-weight: 750; }
+
+.map-scope { position: absolute; z-index: 3; left: 58px; top: 12px; max-width: calc(100% - 111px); min-height: 37px; background: #10232eef; font-size: .79rem; padding: 6px 10px; }
+.walkthrough-map { display: block; margin: 0 12px 12px; min-height: 38px; font-size: .82rem; padding: 7px 10px; }
