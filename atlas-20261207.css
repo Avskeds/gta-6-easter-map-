@@ -620,3 +620,40 @@ h1 { margin: 3px 0 2px; font-size: clamp(2.45rem, 5vw, 4.7rem); line-height: .96
 @media (max-width: 700px) {
   .controls .top-shortcut { display: block; grid-column: 1 / -1; min-height: 44px; }
 }
+
+/* Native details keeps instructions compact and keyboard accessible. */
+.card-walkthrough {
+  margin: 8px 0 12px;
+  border: 1px solid #3d685b;
+  border-radius: 9px;
+  background: #142a29;
+}
+.card-walkthrough summary {
+  position: relative;
+  min-height: 44px;
+  padding: 10px 68px 10px 11px;
+  color: #d3f6e8;
+  cursor: pointer;
+  font-size: .92rem;
+  font-weight: 720;
+}
+.card-walkthrough .walkthrough-count {
+  position: absolute;
+  right: 9px;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: .76rem;
+  font-weight: 600;
+  color: #a7cbbd;
+  white-space: nowrap;
+}
+.card-walkthrough ol {
+  margin: 0 11px 11px;
+  padding: 8px 0 0 1.65rem;
+  border-top: 1px solid #345348;
+  line-height: 1.4;
+  font-size: .9rem;
+}
+.card-walkthrough li { padding-left: 3px; margin-bottom: 7px; }
+.card-walkthrough li:last-child { margin-bottom: 0; }
+.card-walkthrough li::marker { color: #a7e7c7; font-weight: 750; }
