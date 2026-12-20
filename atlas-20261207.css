@@ -660,3 +660,38 @@ h1 { margin: 3px 0 2px; font-size: clamp(2.45rem, 5vw, 4.7rem); line-height: .96
 
 .map-scope { position: absolute; z-index: 3; left: 58px; top: 12px; max-width: calc(100% - 111px); min-height: 37px; background: #10232eef; font-size: .79rem; padding: 6px 10px; }
 .walkthrough-map { display: block; margin: 0 12px 12px; min-height: 38px; font-size: .82rem; padding: 7px 10px; }
+
+/* Detail uses the same viewBox as the existing map and markers. */
+#atlas-building-layer .atlas-building-tile {
+  fill: #6a7975;
+  fill-rule: evenodd;
+  stroke: #222f34;
+  stroke-width: calc(var(--atlas-map-unit, 1px) * .65);
+  stroke-linejoin: round;
+  opacity: .9;
+}
+.atlas-base-label text {
+  fill: #e3ebe2;
+  stroke: #14232b;
+  stroke-width: 2.7;
+  paint-order: stroke;
+  stroke-linejoin: round;
+  font-weight: 670;
+}
+.atlas-base-town text { fill: #fff0c1; font-weight: 760; }
+.atlas-base-landmark circle { fill: #d3ded3; stroke: #19292f; stroke-width: .8; }
+.atlas-route-shield rect { fill: #213d51; stroke: #adc8d5; stroke-width: .85; }
+.atlas-route-shield text { fill: #eef4ed; font-weight: 780; }
+#atlas[data-detail-band="regional"] .grid-line { opacity: .12; }
+#atlas:is([data-detail-band="local"],[data-detail-band="street"]) .grid-line { display: none; }
+#atlas:not([data-detail-band="overview"]) .minor { stroke: #c1c4b8; stroke-width: calc(var(--atlas-map-unit, 1px) * .78); opacity: .58; }
+#atlas:not([data-detail-band="overview"]) .street { stroke: #cbd0bd; stroke-width: calc(var(--atlas-map-unit, 1px) * 1.15); opacity: .73; }
+#atlas:not([data-detail-band="overview"]) .main { stroke: #e0dfc2; stroke-width: calc(var(--atlas-map-unit, 1px) * 1.8); opacity: .87; }
+#atlas:not([data-detail-band="overview"]) .highway { stroke: #e4c78c; stroke-width: calc(var(--atlas-map-unit, 1px) * 2.6); opacity: .92; }
+#atlas:not([data-detail-band="overview"]) .rail {
+  stroke: #bdc5cc;
+  stroke-width: calc(var(--atlas-map-unit, 1px) * 1.05);
+  stroke-dasharray: calc(var(--atlas-map-unit, 1px) * 3) calc(var(--atlas-map-unit, 1px) * 2.7);
+  opacity: .64;
+}
+.map-scope { border: 1px solid #456574; border-radius: 8px; color: var(--ink); }
