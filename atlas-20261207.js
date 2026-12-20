@@ -75,6 +75,127 @@ const topPicks = [
 ];
 const topRank = new Map(topPicks.map(([id, reason, evidence], i) => [id, {rank: i + 1, reason, evidence}]));
 
+// Walkthroughs for featured atlas entries. Evidence is merged into existing card sources.
+const topWalkthroughs = {
+  "game:russo-memorial": [
+    "Днём у Friends of Freedom Memorial в восточной части Downtown поговори с Хосе Бермудесом.",
+    "Зайди к нему на NW 4th Ave, осмотри фото Sharktooth Island и прослушай запись.",
+    "Открой бункер на Sharktooth Island кодом 010317.",
+    "Включи питание, проверь ящик стола и телефон. Код сейфа 2975: внутри пистолет Руссо и подсказка ко второму бункеру.",
+    "К западу от Big Pine найди кодовую панель на дереве возле люка и введи 085355.",
+    "Включи питание и открой главные двери из комнаты управления."
+  ],
+  "easter-egg-235": [
+    "Выезжай на I‑297 южнее Millport к отмеченному месту возле Exit 1.",
+    "Езжай на запад по ребристым насечкам у центрального разделителя. Держи колёса на насечках и набери около 70 миль/ч.",
+    "Убавь радио, чтобы услышать мелодию пейджера GTA III. Не слышно? Проедь участок ещё раз в направлении, показанном в источнике."
+  ],
+  "standout-vehicle-086": [
+    "Найди особняк севернее перекрёстков на Vespucci Island и подойди с запада.",
+    "Вскрой боковую дверь справа от гаража и отключи сигнализацию слева.",
+    "Открой ворота, сядь в зелёную Penumbra FF и выезжай.",
+    "Чтобы оставить машину себе, зарегистрируй её у Мозеса или в Pay ’n’ Spray. Проверь, что в гараже есть место."
+  ],
+  "easter-egg-003": [
+    "Найди Trinity Apartments на берегу Washington Island.",
+    "Поднимись по винтовой лестнице к угловой квартире. Дверь заперта, внутрь заходить не нужно.",
+    "По наружной лестнице сзади заберись на крышу и осмотри набор предметов.",
+    "Спустись на причал: там белая Lure Predator L35P, отсылка к лодке Декстера."
+  ],
+  "easter-egg-275": [
+    "На северном изгибе дороги Rialto / Vespucci найди дом с арочным входом и гаражом слева.",
+    "В гаражной мастерской поверни налево к лампе и мольберту.",
+    "Посмотри на портрет женщины в оранжевом и маску поверх картины. Второй портрет стоит на полу рядом. Маску забирать не нужно."
+  ],
+  "easter-egg-044": [
+    "Иди к руинам Lawton Co. Paper Mill у реки к юго-западу от Moreau.",
+    "Найди синий брезент, взаимодействуй с предметом на нём, затем посмотри вверх: появится контур блока.",
+    "Поднимись по обломкам и доскам, прыгни снизу под край блока.",
+    "Подбери выпавшие кепки J и L. Вторая будет доступна в гардеробе."
+  ],
+  "vice-city-portal-001": [
+    "Играй за Джейсона. Поднимись в верхнюю комнату Badger R&D Tower на Key Lento, потяни рычаг и нажми противоположную кнопку. На телевизоре должен появиться CLUB MALIBU.",
+    "Не меняй героя, не используй быстрое перемещение, RydeMe или автовождение. Пройди подстанции 01–12 по порядку. Чтобы увидеть все метки, выключи «Топ» и набери «Портал Vice City 2002» в поиске.",
+    "Переключатели по порядку: D, D, точка, A, точка, A, A, A, точка, W, D, W. Ориентиры и нужные переключатели указаны в карточках.",
+    "После SMS U‑235 REACTOR2 19‑06 в одиночку приезжай за Джейсона к Reactor 2 станции LPL Turtle Head между 19:00 и 06:00. Потяни рычаг слева от двери и войди в портал.",
+    "В Malibu Club поговори с Кентом Полом. Вернуться можно через его портал."
+  ],
+  "random-event-589": [
+    "Ночью найди за Starlet Motel брошенную машину с включёнными фарами.",
+    "Иди по следу одежды к синему свету, помоги женщине и возвращайся к машине.",
+    "Спи тем же героем, которого похитили, пока не запустится нужный сон. У порталов посчитай белые штрихи в каждой из четырёх групп над клавиатурой, слева направо. Это твой код: чужой не копируй.",
+    "На Abandoned Site на Boundary Rd к югу от Hamlet пройди через серые двойные двери, поверни вниз налево, введи код и спустись.",
+    "В комнате управления включи четыре зелёных индикатора и потяни рычаг. Возьми молоко за левой дверью, вставь в установку за правой и вынеси пришельца."
+  ],
+  "players-hyde-island-lucia-bomb-collar-hunt": [
+    "Играя за Люсию, доберись в одиночку на лодке с Moreau River до берега Hyde Island.",
+    "Сойди на берег и пройди немного пешком, чтобы запустить сцену. Метка на карте показывает остров, не точное место срабатывания.",
+    "В испытании собери припасы и переживи охоту. Если хочешь сохранить уникальную FF‑50, забери её до ухода.",
+    "Иди по метке к лодочному сараю и проверь сумку в лодке."
+  ],
+  "easter-egg-075": [
+    "Ночью доберись на лодке до маяка на Little Hardin Island. Поднимись на верхнюю площадку и посмотри сцену.",
+    "Спустись и переверни фото у подножия лестницы. Затем прочитай журнал у камина в заброшенном доме к западу от маяка.",
+    "Возьми акваланг с рыбацкой лодки на северной оконечности острова. У скал к востоку нырни к затонувшей лодке и забери Cursed Knife.",
+    "Вернись на маяк ночью и посмотри в бинокль на северо-восток."
+  ],
+  "random-event-409": [
+    "Прочти объявление на стене Skeeter’s в Hamlet и позвони Кирку из контактов.",
+    "Ночью встреться у Pelican River к западу от Hamlet. Следуй за дроном с фонариком, осмотри следы и вырезанную фигуру.",
+    "После сообщения Кирка найди три фигуры на деревьях в Pelican Valley.",
+    "После нового сообщения встреться ночью у Cottonmouth Lake и продолжай по задачам с вертолётом. Если метки ещё нет, продвинься по сюжету."
+  ],
+  "easter-egg-072": [
+    "Когда Джейсону доступна лодка, выйди в воды Gambit Bay к западу от Key Lento. Метка на карте служит ориентиром.",
+    "Отплыви от лодки и берега вплавь. Дождись пса на гидроцикле: встреча случайная. Если услышал лай, попробуй найти пса через Focus и выбрать Praise.",
+    "Садись сзади и не спрыгивай у первой суши. Досиди до Dog Island, иди за псом и подбери выкопанный кошелёк."
+  ],
+  "easter-egg-010": [
+    "Войди с задней стороны отеля в Crosstown: NW 8th St, западнее Pizza Pete.",
+    "Оставь сейф на потом. Поднимись наверх, дождись открытия двери и иди дальше по лестнице.",
+    "Увидев надпись «Get Out», попробуй вернуться вниз. Затем выйди на крышу и прочти записку.",
+    "Вернись к сейфу за стойкой на первом этаже и введи 955214. На верхнем этаже также можно найти стальную трубу."
+  ]
+};
+const walkthroughSources = {
+  "game:russo-memorial": [
+    "Shacknews · цепочка Руссо",
+    "https://www.shacknews.com/article/151727/president-russo-assassination-conspiracy-gta6"
+  ],
+  "standout-vehicle-086": [
+    "VGC · как забрать и зарегистрировать Penumbra FF",
+    "https://www.videogameschronicle.com/guide/gta-6-find-steal-paul-walkers-car-fast-furious/"
+  ],
+  "easter-egg-044": [
+    "VGC · как получить кепки Марио и Луиджи",
+    "https://www.videogameschronicle.com/guide/gta-6-where-to-find-the-mario-luigi-hats/"
+  ],
+  "vice-city-portal-001": [
+    "VGC · порядок подстанций и финал в Malibu Club",
+    "https://www.videogameschronicle.com/guide/gta-6-vice-city-retro-easter-egg-walkthrough-rewards/"
+  ],
+  "random-event-589": [
+    "Rare Thief · вся цепочка похищения",
+    "https://rarethief.com/gta-vi-alien-abduction-guide/"
+  ],
+  "players-hyde-island-lucia-bomb-collar-hunt": [
+    "Видео · прохождение Hyde Island",
+    "https://www.youtube.com/watch?v=eNFBd_Jctts"
+  ],
+  "easter-egg-075": [
+    "Видео · маяк, корабль и Cursed Knife",
+    "https://www.youtube.com/watch?v=mJOSG20q5dE"
+  ],
+  "random-event-409": [
+    "GTA Culture · цепочка Кирка от листовки до Cottonmouth Lake",
+    "https://gtaculture.com/guides/gta-6-bigfoot-skunk-ape"
+  ],
+  "easter-egg-010": [
+    "Push Square · прохождение Marbelle Hotel",
+    "https://www.pushsquare.com/guides/gta-6-haunted-hotel-walkthrough"
+  ]
+};
+
 const correctionRows = [
   [
     "easter-egg-235",
@@ -161,7 +282,12 @@ discoveries.eggs["easter-egg-275"] ||= {type: "encounter", label: "Картин�
 for (const row of data.entries) {
   const featured = topRank.get(row.id);
   if (!featured) continue;
-  row.sources = [{label: "Подтверждение находки", url: featured.evidence}, ...(row.sources || [])];
+  const guideSource = walkthroughSources[row.id];
+  row.sources = [
+    ...(guideSource ? [{label: guideSource[0], url: guideSource[1]}] : []),
+    {label: "Подтверждение находки", url: featured.evidence},
+    ...(row.sources || [])
+  ];
   if (row.id === "players-hyde-island-lucia-bomb-collar-hunt") {
     row.note = "Метка показывает район события на Hyde Island, а не гарантированную точку срабатывания.";
   }
@@ -643,7 +769,21 @@ function codePanel(row) {
   return section;
 }
 
-function renderPointCard(row) {
+function walkthroughPanel(steps, isOpen) {
+  const panel = node("details", {class: "card-walkthrough"});
+  panel.open = isOpen;
+  const title = node("summary", {}, "Пошаговая инструкция");
+  title.append(node("span", {class: "walkthrough-count"}, String(steps.length) + (steps.length < 5 ? " шага" : " шагов")));
+  const sequence = node("ol");
+  for (const step of steps) sequence.append(node("li", {}, step));
+  panel.append(title, sequence);
+  panel.addEventListener("toggle", () => {
+    if (mobileDetail.open && panel.isConnected) updateSheetControl();
+  });
+  return panel;
+}
+
+function renderPointCard(row, walkthroughOpen = false) {
   const car = discoveries.cars[row.id];
   const secret = row.audit?.type === "secret" ? row.audit : null;
   const secretNames = {safe: "Секретный сейф", stash: "Скрытый тайник", lock: "Кодовая дверь"};
@@ -652,6 +792,8 @@ function renderPointCard(row) {
   const {header, content} = cardFrame(cardTitle, eyebrow, Boolean(chosenGroup));
   const featured = topRank.get(row.id);
   if (featured) content.append(fact("Почему в топе · #" + featured.rank, featured.reason));
+  const steps = Object.hasOwn(topWalkthroughs, row.id) ? topWalkthroughs[row.id] : null;
+  if (steps) content.append(walkthroughPanel(steps, walkthroughOpen));
   const local = areaLabel(row);
   if (local) header.append(node("p", {class: "card-location"}, local));
 
@@ -696,7 +838,7 @@ function renderPointCard(row) {
   if (money && secret) content.append(moneyPanel(money));
   if (row.code) content.append(codePanel(row));
 
-  if (instructions) {
+  if (instructions && !steps) {
     const clue = node("section", {class: "card-instructions"});
     const title = car ? "Как забрать машину" : lockKinds.has(row.kind) ? "Как открыть или попасть внутрь" :
       egg?.type === "loot" ? "Как получить" : "Как найти";
@@ -797,7 +939,9 @@ function renderDetail() {
   if (detail.parentNode !== dock) dock.append(detail);
   const active = detailOpen && (chosen || chosenGroup);
   const key = active ? chosen?.id || "group" : null;
-  const scroll = detailKey === key ? detail.querySelector(".detail-content")?.scrollTop || 0 : 0;
+  const sameCard = detailKey === key;
+  const scroll = sameCard ? detail.querySelector(".detail-content")?.scrollTop || 0 : 0;
+  const walkthroughOpen = sameCard && Boolean(detail.querySelector(".card-walkthrough[open]"));
   if (detailKey !== key) mobileDetail.dataset.expanded = "false";
   detailKey = key;
   detail.replaceChildren();
@@ -805,7 +949,7 @@ function renderDetail() {
   if ((!mobile.matches || !active) && mobileDetail.open) mobileDetail.close();
   if (!active) return;
 
-  if (chosen) renderPointCard(chosen);
+  if (chosen) renderPointCard(chosen, walkthroughOpen);
   else renderGroupCard(chosenGroup);
   if (mobile.matches) {
     attachSheetControl();
