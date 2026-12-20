@@ -1164,8 +1164,12 @@ function renderBasemapDetail(visual, groups, touch) {
   const extentX = view.width / visual, extentY = view.height / visual;
   const boxAt = (x, y, w, h) => ({l: x - w / 2, r: x + w / 2, t: y - h / 2, b: y + h / 2});
   const collides = (a, b) => a.l <= b.r && a.r >= b.l && a.t <= b.b && a.b >= b.t;
-  const radius = touch ? 22 : 17;
-  const used = groups.map(({x, y}) => boxAt(screenX(x), screenY(y), 2 * radius, 2 * radius));
+  // Protect the visible marker, not its larger invisible touch target.
+  const used = groups.map(({x, y, rows}) => {
+    const radius = rows.length > 1 ? Math.min(17, 10.5 + Math.sqrt(rows.length)) + 3 :
+      rows[0].id === chosen?.id ? 13 : 10;
+    return boxAt(screenX(x), screenY(y), 2 * radius, 2 * radius);
+  });
   for (const label of svg.querySelectorAll(".region-name,.poi-name,.water-name")) {
     const font = (parseFloat(label.style.fontSize) || parseFloat(getComputedStyle(label).fontSize)) / visual;
     const w = label.textContent.length * font * .7 + 7;
@@ -1182,8 +1186,15 @@ function renderBasemapDetail(visual, groups, touch) {
     const size = town ? 11 : 10;
     const width = Math.max(route ? 28 : 0, text.length * size * .63 + (route ? 10 : 9));
     const height = route ? 19 : size + 8;
-    const verticalOffsets = route || town ? [0] : [-13, 13];
-    const placement = verticalOffsets.map(dy => ({dy, box: boxAt(sx, sy + dy, width, height)})).find(({box}) =>
+    // Prefer attached labels. Displace only when needed and tether any shifted route shield.
+    const side = Math.min(52, width / 2 + 11);
+    const offsets = [
+      ...(route || town ? [[0, 0]] : [[0, -13], [0, 13]]),
+      [0, -26], [0, 26], [side, 0], [-side, 0],
+      [side, -22], [-side, -22], [side, 22], [-side, 22],
+      [0, -38], [0, 38], [side, -36], [-side, -36], [side, 36], [-side, 36]
+    ];
+    const placement = offsets.map(([dx, dy]) => ({dx, dy, box: boxAt(sx + dx, sy + dy, width, height)})).find(({box}) =>
       box.l > 5 && box.t > 5 && box.r < extentX - 5 && box.b < extentY - 5 &&
       !used.some(other => collides(box, other))
     );
@@ -1193,10 +1204,16 @@ function renderBasemapDetail(visual, groups, touch) {
       class: route ? "atlas-route-shield" : "atlas-base-label atlas-base-" + kind,
       transform: "translate(" + x + " " + y + ") scale(" + visual + ")"
     });
+    const {dx, dy} = placement;
+    if (Math.hypot(dx, dy) >= 20) {
+      // Clip the line to the destination box, including horizontal and vertical tethers.
+      const fraction = Math.max(0, 1 - Math.min(dx ? width / 2 / Math.abs(dx) : Infinity, dy ? height / 2 / Math.abs(dy) : Infinity));
+      g.append(shape("line", {class: "atlas-base-leader", x1: 0, y1: 0, x2: dx * fraction, y2: dy * fraction}));
+    }
     if (route) {
-      g.append(shape("rect", {x: -width / 2 + 1, y: -8.5, width: width - 2, height: 17, rx: 4}));
+      g.append(shape("rect", {x: dx - width / 2 + 1, y: dy - 8.5, width: width - 2, height: 17, rx: 4}));
     } else if (!town) g.append(shape("circle", {r: 1.8}));
-    const title = shape("text", {x: 0, y: placement.dy, "text-anchor": "middle", "dominant-baseline": "central", "font-size": size});
+    const title = shape("text", {x: dx, y: dy, "text-anchor": "middle", "dominant-baseline": "central", "font-size": size});
     title.textContent = text;
     g.append(title);
     next.append(g);
