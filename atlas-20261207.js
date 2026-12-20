@@ -355,6 +355,13 @@ const filterActionLabel = document.getElementById("filterActionLabel");
 const viewSwitch = document.getElementById("viewSwitch");
 const masthead = document.querySelector(".masthead");
 const toolbar = document.querySelector(".controls");
+const mapAttribution = mapPanel.querySelector(".map-caption");
+if (mapAttribution) {
+  mapAttribution.append(" · ", node("a", {
+    href: "https://creativecommons.org/licenses/by/4.0/", target: "_blank", rel: "noopener noreferrer"
+  }, "CC BY 4.0"));
+  mapAttribution.title = "Карта адаптирована из Open GTA 6 Map; здания, трассы и ориентиры видны при приближении.";
+}
 const topMode = node("button", {type: "button", class: "discovery-mode", "data-discovery": "top",
   "aria-pressed": "false"}, "★ Топ пасхалок");
 discoveryModes.insertBefore(topMode, discoveryModes.children[1]);
@@ -385,6 +392,7 @@ mapScope.addEventListener("click", () => {
   updateMapScope();
 });
 let scheduled = 0;
+let detailedBasemap = null;
 let listLimit = 90;
 
 function node(tag, settings = {}, label = "") {
@@ -1101,6 +1109,130 @@ function requestMap() {
   if (!scheduled) scheduled = requestAnimationFrame(renderMap);
 }
 
+
+function initDetailedBasemap() {
+  const basemap = svg.querySelector(".basemap");
+  const roads = basemap?.querySelector(".minor,.street,.rail,.main,.highway");
+  if (!basemap || !roads) return;
+  const buildingLayer = shape("g", {id: "atlas-building-layer", "aria-hidden": "true", "pointer-events": "none"});
+  const labelLayer = shape("g", {id: "atlas-detail-labels", "aria-hidden": "true", "pointer-events": "none"});
+  basemap.insertBefore(buildingLayer, roads);
+  svg.insertBefore(labelLayer, markerLayer);
+
+  fetch(new URL("./basemap-detail-20261221.json", document.baseURI))
+    .then(response => {
+      if (!response.ok) throw new Error("Detailed basemap unavailable");
+      return response.json();
+    })
+    .then(({buildings, labels, routes, buildingCount}) => {
+      if (![buildings, labels, routes].every(Array.isArray)) return;
+      const tiles = buildings.map(([minX, minY, maxX, maxY, d, count]) => {
+        const path = shape("path", {d, class: "atlas-building-tile", "data-building-count": count});
+        path.style.display = "none";
+        buildingLayer.append(path);
+        return {minX, minY, maxX, maxY, path};
+      });
+      const candidates = [
+        ...labels.map(([text, x, y, level]) => ({text, x, y, level, kind: level === 1 ? "town" : "landmark"})),
+        ...routes.map(([text, x, y, level]) => ({text, x, y, level, kind: "route"}))
+      ].sort((a, b) => a.level - b.level || Number(b.kind === "route") - Number(a.kind === "route"));
+      detailedBasemap = {tiles, candidates, labelLayer};
+      buildingLayer.dataset.buildingCount = buildingCount;
+      requestMap();
+    })
+    // The existing vector map is fully usable if the extra detail layer fails to load.
+    .catch(() => {});
+}
+
+function renderBasemapDetail(visual, groups, touch) {
+  const level = view.size <= 325 ? 3 : view.size <= 550 ? 2 : view.size <= 780 ? 1 : 0;
+  svg.dataset.detailBand = ["overview", "regional", "local", "street"][level];
+  svg.style.setProperty("--atlas-map-unit", visual + "px");
+  if (!detailedBasemap) return;
+
+  const {tiles, candidates, labelLayer} = detailedBasemap;
+  const right = view.x + view.width, bottom = view.y + view.height;
+  for (const {minX, minY, maxX, maxY, path} of tiles) {
+    const visibleTile = level === 3 && maxX >= view.x && minX <= right && maxY >= view.y && minY <= bottom;
+    const display = visibleTile ? "" : "none";
+    if (path.style.display !== display) path.style.display = display;
+  }
+
+  // Collision boxes are in screen pixels so the same rules work on touch and desktop.
+  const screenX = x => (x - view.x) / visual;
+  const screenY = y => (y - view.y) / visual;
+  const extentX = view.width / visual, extentY = view.height / visual;
+  const boxAt = (x, y, w, h) => ({l: x - w / 2, r: x + w / 2, t: y - h / 2, b: y + h / 2});
+  const collides = (a, b) => a.l <= b.r && a.r >= b.l && a.t <= b.b && a.b >= b.t;
+  // Protect the visible marker, not its larger invisible touch target.
+  const used = groups.map(({x, y, rows}) => {
+    const radius = rows.length > 1 ? Math.min(17, 10.5 + Math.sqrt(rows.length)) + 3 :
+      rows[0].id === chosen?.id ? 13 : 10;
+    return boxAt(screenX(x), screenY(y), 2 * radius, 2 * radius);
+  });
+  // Use the onscreen chrome rather than assuming fixed control sizes.
+  const svgRect = svg.getBoundingClientRect();
+  const originX = svgRect.left + Math.max(0, svgRect.width - extentX) / 2;
+  const originY = svgRect.top + Math.max(0, svgRect.height - extentY) / 2;
+  for (const overlay of mapPanel.querySelectorAll(".zoom,.north,.map-scope,.map-caption")) {
+    const box = overlay.getBoundingClientRect();
+    if (box.width && box.height) used.push({
+      l: box.left - originX - 4, r: box.right - originX + 4,
+      t: box.top - originY - 4, b: box.bottom - originY + 4
+    });
+  }
+  for (const label of svg.querySelectorAll(".region-name,.poi-name,.water-name")) {
+    const font = (parseFloat(label.style.fontSize) || parseFloat(getComputedStyle(label).fontSize)) / visual;
+    const w = label.textContent.length * font * .7 + 7;
+    used.push(boxAt(screenX(Number(label.getAttribute("x"))), screenY(Number(label.getAttribute("y"))) - font / 3, w, font + 5));
+  }
+
+  const next = document.createDocumentFragment();
+  let placed = 0;
+  for (const {text, x, y, level: needed, kind} of candidates) {
+    if (needed > level || x < view.x || x > right || y < view.y || y > bottom) continue;
+    const sx = screenX(x), sy = screenY(y);
+    const route = kind === "route";
+    const town = kind === "town";
+    const size = town ? 11 : 10;
+    const width = Math.max(route ? 28 : 0, text.length * size * .63 + (route ? 10 : 9));
+    const height = route ? 19 : size + 8;
+    // Prefer attached labels. Displace only when needed and tether any shifted route shield.
+    const side = Math.min(52, width / 2 + 11);
+    const offsets = [
+      ...(route || town ? [[0, 0]] : [[0, -13], [0, 13]]),
+      [0, -26], [0, 26], [side, 0], [-side, 0],
+      [side, -22], [-side, -22], [side, 22], [-side, 22],
+      [0, -38], [0, 38], [side, -36], [-side, -36], [side, 36], [-side, 36]
+    ];
+    const placement = offsets.map(([dx, dy]) => ({dx, dy, box: boxAt(sx + dx, sy + dy, width, height)})).find(({box}) =>
+      box.l > 5 && box.t > 5 && box.r < extentX - 5 && box.b < extentY - 5 &&
+      !used.some(other => collides(box, other))
+    );
+    if (!placement) continue;
+    used.push(placement.box);
+    const g = shape("g", {
+      class: route ? "atlas-route-shield" : "atlas-base-label atlas-base-" + kind,
+      transform: "translate(" + x + " " + y + ") scale(" + visual + ")"
+    });
+    const {dx, dy} = placement;
+    if (Math.hypot(dx, dy) >= 20) {
+      // Clip the line to the destination box, including horizontal and vertical tethers.
+      const fraction = Math.max(0, 1 - Math.min(dx ? width / 2 / Math.abs(dx) : Infinity, dy ? height / 2 / Math.abs(dy) : Infinity));
+      g.append(shape("line", {class: "atlas-base-leader", x1: 0, y1: 0, x2: dx * fraction, y2: dy * fraction}));
+    }
+    if (route) {
+      g.append(shape("rect", {x: dx - width / 2 + 1, y: dy - 8.5, width: width - 2, height: 17, rx: 4}));
+    } else if (!town) g.append(shape("circle", {r: 1.8}));
+    const title = shape("text", {x: dx, y: dy, "text-anchor": "middle", "dominant-baseline": "central", "font-size": size});
+    title.textContent = text;
+    g.append(title);
+    next.append(g);
+    if (++placed >= (touch ? 22 : 48)) break;
+  }
+  labelLayer.replaceChildren(next);
+}
+
 function renderMap() {
   scheduled = 0;
   if (!mapPanel.clientWidth || !mapPanel.clientHeight) return;
@@ -1122,6 +1254,7 @@ function renderMap() {
   const selectedPin = candidates.find(row => row.id === chosen?.id);
   const groups = groupAtlasPoints(selectedPin ? candidates.filter(row => row !== selectedPin) : candidates, step);
   if (selectedPin) groups.push({rows: [selectedPin], x: selectedPin.x, y: selectedPin.y});
+  renderBasemapDetail(visual, groups, touch);
   for (const group of groups) {
     const {rows, x, y} = group;
     const row = rows[0];
@@ -1266,6 +1399,7 @@ const toolbarObserver = new ResizeObserver(measureMapOffset);
 toolbarObserver.observe(masthead);
 toolbarObserver.observe(toolbar);
 arrangeMobileControls();
+initDetailedBasemap();
 resizeMap();
 const requestedCollection = new URLSearchParams(location.search).get("collection");
 if (new URLSearchParams(location.search).get("top") === "1") {
